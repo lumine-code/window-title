@@ -24,7 +24,7 @@ describe("Window Title package", () => {
       onDidChangeCurrentProject: jasmine
         .createSpy("subscribe")
         .and.callFake((callback) => emitter.on("change", callback)),
-      updateView: jasmine.createSpy("index"),
+      ensureIndex: jasmine.createSpy("index").and.resolveTo(),
       change: () => emitter.emit("change"),
     };
     services.add(new Disposable(() => emitter.dispose()));
@@ -233,7 +233,6 @@ describe("Window Title package", () => {
         didChangeCurrentProject = callback;
         return new Disposable();
       },
-      updateView() {},
     };
     const serviceDisposable = pack.mainModule.consumeProjectList(service);
 
@@ -248,14 +247,26 @@ describe("Window Title package", () => {
     expect(document.title).toBe("Lumine");
   });
 
+  it("renders a named project at startup with the basic project-list service", async () => {
+    publish({
+      getCurrentProject: () => ({ title: "Saved Project" }),
+      onDidChangeCurrentProject: () => new Disposable(),
+      openPicker: async () => {},
+    });
+
+    await activate("{{ projectTitle }}");
+
+    expect(document.title).toBe("Saved Project");
+  });
+
   it("indexes a replacement provider and keeps it when the older edge retires", async () => {
     await activate("{{ projectTitle }}");
     const first = projectProvider("First");
     const second = projectProvider("Second");
     const older = publish(first);
     publish(second);
-    expect(first.updateView).toHaveBeenCalledTimes(1);
-    expect(second.updateView).toHaveBeenCalledTimes(1);
+    expect(first.ensureIndex).toHaveBeenCalledTimes(1);
+    expect(second.ensureIndex).toHaveBeenCalledTimes(1);
     older.dispose();
     expect(document.title).toBe("Second");
     first.change();
@@ -269,7 +280,7 @@ describe("Window Title package", () => {
     const newest = publish(projectProvider("Second"));
     newest.dispose();
     expect(document.title).toBe("First");
-    expect(first.updateView).toHaveBeenCalledTimes(1);
+    expect(first.ensureIndex).toHaveBeenCalledTimes(1);
   });
 
   it("shares duplicate payload subscriptions until the last edge retires", async () => {
@@ -278,13 +289,16 @@ describe("Window Title package", () => {
     const first = publish(provider);
     const second = publish(provider);
     expect(provider.onDidChangeCurrentProject).toHaveBeenCalledTimes(1);
-    expect(provider.updateView).toHaveBeenCalledTimes(1);
+    expect(provider.ensureIndex).toHaveBeenCalledTimes(1);
+    const [{ signal }] = provider.ensureIndex.calls.mostRecent().args;
     first.dispose();
+    expect(signal.aborted).toBeFalse();
     expect(document.title).toBe("Shared");
     const update = spyOn(pack.mainModule, "updateTitle").and.callThrough();
     provider.change();
     expect(update).toHaveBeenCalledTimes(1);
     second.dispose();
+    expect(signal.aborted).toBeTrue();
     expect(document.title).toBe("Lumine");
     update.calls.reset();
     provider.change();
@@ -338,7 +352,7 @@ describe("Window Title package", () => {
     });
     services.add(pack.mainModule.consumeProjectList(older));
     expect(document.title).toBe("Newer");
-    expect(newer.updateView).toHaveBeenCalledTimes(1);
-    expect(older.updateView).not.toHaveBeenCalled();
+    expect(newer.ensureIndex).toHaveBeenCalledTimes(1);
+    expect(older.ensureIndex).not.toHaveBeenCalled();
   });
 });
