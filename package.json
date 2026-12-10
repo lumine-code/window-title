@@ -23,6 +23,9 @@
   "engines": {
     "lumine": "^1.0.0"
   },
+  "specPackages": [
+    "project-list"
+  ],
   "scripts": {
     "test": "lumine --test spec",
     "lint": "eslint . --max-warnings 0",

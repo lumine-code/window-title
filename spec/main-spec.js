@@ -1,3 +1,4 @@
+const fs = require("node:fs");
 const os = require("os");
 const path = require("path");
 const { CompositeDisposable, Disposable, Emitter } = require("lumine");
@@ -257,6 +258,43 @@ describe("Window Title package", () => {
     await activate("{{ projectTitle }}");
 
     expect(document.title).toBe("Saved Project");
+  });
+
+  it("loads the saved project name at startup through Project List without opening its picker", async () => {
+    jasmine.useRealClock();
+    const configDirectory = lumine.getConfigDirPath();
+    const configPath = path.join(configDirectory, "projects.json");
+    const previousConfig = fs.existsSync(configPath) ? fs.readFileSync(configPath) : null;
+    const previousPaths = lumine.project.getPaths();
+    const projectPath = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(configDirectory, "named-project-")),
+    );
+    const title = "Saved Project Title";
+    try {
+      fs.writeFileSync(configPath, JSON.stringify([{ title, paths: [projectPath] }]));
+      lumine.project.setPaths([projectPath]);
+      lumine.config.set("project-list.useCache", false);
+      lumine.config.unset("window-title.template");
+
+      const pack = await lumine.packages.activatePackage("project-list");
+      const { projectList } = pack.mainModule;
+      expect(projectList.getCurrentProject()).toBeNull();
+
+      await lumine.packages.activatePackage("window-title");
+      expect(lumine.config.get("window-title.template")).toBe("Project and File");
+      await conditionPromise(() => document.title === title, "the saved project window title");
+      expect(projectList.getCurrentProject()?.title).toBe(title);
+      expect(projectList.windowLists.size).toBe(0);
+    } finally {
+      await lumine.packages.deactivatePackage("window-title");
+      await lumine.packages.deactivatePackage("project-list");
+      lumine.config.unset("project-list.useCache");
+      lumine.project.setPaths(previousPaths);
+      await lumine.fileWatchClient.settlePendingTeardown();
+      if (previousConfig) fs.writeFileSync(configPath, previousConfig);
+      else fs.rmSync(configPath, { force: true });
+      fs.rmdirSync(projectPath);
+    }
   });
 
   it("indexes a replacement provider and keeps it when the older edge retires", async () => {

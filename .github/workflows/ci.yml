@@ -49,8 +49,40 @@ jobs:
       - name: Check package contents
         run: npm pack --dry-run
 
+  integration-sources:
+    name: Select pinned integration sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      candidate-sha: ${{ steps.pins.outputs.candidate-sha }}
+      editor-sha: ${{ steps.pins.outputs.editor-sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Validate and record the integration lock
+        id: pins
+        shell: bash
+        run: |
+          node -e '
+            const { appendFileSync } = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+            const pins = require("./.github/spec-sources.lock.json");
+            const names = ["lumine", ...require("./package.json").specPackages];
+            const isSha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
+            if (Object.keys(pins).length !== names.length || !names.every(name => isSha(pins[name])))
+              throw new Error("Expected a full SHA for Lumine and every declared spec package");
+            const candidate = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+            if (candidate !== process.env.GITHUB_SHA) throw new Error("Unexpected candidate revision");
+            appendFileSync(process.env.GITHUB_OUTPUT, `candidate-sha=${candidate}\neditor-sha=${pins.lumine}\n`);
+            const receipt = JSON.stringify({ candidate, ...pins }, null, 2);
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Integration sources\n\n\`\`\`json\n${receipt}\n\`\`\`\n`);
+          '
+
   integration:
     name: Lumine integration specs on ${{ matrix.os }}
+    needs: integration-sources
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -74,10 +106,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: window-title
+          ref: ${{ needs.integration-sources.outputs.candidate-sha }}
       - uses: actions/checkout@v7
         with:
           repository: lumine-code/lumine
           path: lumine
+          ref: ${{ needs.integration-sources.outputs.editor-sha }}
       - name: Create the private home and temporary directory
         run: mkdir -p "$TEMP" "$LUMINE_HOME/electronUserData"
       - uses: actions/setup-node@v7
@@ -107,6 +141,12 @@ jobs:
       - name: Rebuild native modules for Electron
         working-directory: lumine
         run: npm run build
+      - name: Install pinned integration peers
+        working-directory: lumine
+        run: >-
+          node script/install-spec-packages.js --package ../window-title
+          --home "$LUMINE_HOME" --lock ../window-title/.github/spec-sources.lock.json
+          --github-env "$GITHUB_ENV"
       - name: Run the Jasmine spec suite
         working-directory: lumine
         timeout-minutes: 20
