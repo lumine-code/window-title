@@ -224,6 +224,58 @@ describe("Window Title package", () => {
     resource.dispose();
   });
 
+  it("releases Git status subscriptions when the template stops using the branch", async () => {
+    const observers = [];
+    const observe = spyOn(lumine.repositories, "observeForPath").and.callFake((_path, callback) => {
+      const dispose = jasmine.createSpy("release Git observer");
+      observers.push({ callback, dispose });
+      return new Disposable(dispose);
+    });
+    const pack = await activate("{{ appName }}");
+    expect(observe).not.toHaveBeenCalled();
+    lumine.config.set("window-title.custom", "{{ gitHead }}");
+    expect(observers).toHaveSize(1);
+    const retired = observers[0];
+    const subscribe = jasmine.createSpy("status subscription").and.returnValue(new Disposable());
+    const repository = { getShortHead: () => "branch", onDidChangeStatusSnapshot: subscribe };
+    retired.callback(repository, {});
+    expect(document.title).toBe("branch");
+    lumine.config.set("window-title.template", "File");
+    expect(retired.dispose).toHaveBeenCalledTimes(1);
+    retired.callback(repository, {});
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(pack.mainModule.currentRepository()).toBeNull();
+    expect(document.title).toBe("Lumine");
+  });
+
+  it("cancels unused title requests and never indexes through a private picker method", async () => {
+    const pack = await activate("{{ projectTitle }}");
+    const provider = projectProvider("Selected");
+    const getter = spyOn(provider, "getCurrentProject").and.callThrough();
+    const pending = Promise.withResolvers();
+    provider.ensureIndex.and.returnValue(pending.promise);
+    const edge = publish(provider);
+    const { signal } = provider.ensureIndex.calls.first().args[0];
+    expect(document.title).toBe("Selected");
+    lumine.config.set("window-title.template", "File");
+    expect(signal.aborted).toBeTrue();
+    getter.calls.reset();
+    const update = spyOn(pack.mainModule, "updateTitle").and.callThrough();
+    provider.change();
+    expect(update).not.toHaveBeenCalled();
+    expect(getter).not.toHaveBeenCalled();
+    const error = spyOn(console, "error");
+    pending.reject(new Error("retired scan"));
+    await Promise.resolve();
+    expect(error).not.toHaveBeenCalled();
+    provider.ensureIndex.and.resolveTo();
+    lumine.config.set("window-title.template", "Project");
+    expect(provider.ensureIndex).toHaveBeenCalledTimes(2);
+    expect(document.title).toBe("Selected");
+    edge.dispose();
+    expect(document.title).not.toBe("Selected");
+  });
+
   it("updates when the current project-list project changes", async () => {
     const pack = await activate("{{ projectTitle }}");
     let currentProject = { title: "First Project" };
