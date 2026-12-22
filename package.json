@@ -61,7 +61,7 @@
     }
   },
   "dependencies": {
-    "liquidjs": "^10.31.0"
+    "liquidjs": "^10.31.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
