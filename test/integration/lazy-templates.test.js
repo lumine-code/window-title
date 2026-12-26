@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 describe("window-title lazy custom templates", () => {
   let main;
 
@@ -95,16 +94,9 @@ describe("window-title lazy custom templates", () => {
     });
     t.mock.method(lumine.notifications, "addWarning", () => {});
     await custom("{{ appName }}");
-    assert.ok(
-      lumine.notifications.addWarning.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "window-title: invalid template",
-          {
-            detail: "Held import failed",
-          },
-        ]),
-      ),
-    );
+    globalThis.assertCalledWith(lumine.notifications.addWarning, "window-title: invalid template", {
+      detail: "Held import failed",
+    });
     await main.updateTemplate();
     assert.equal(main.render(), "Lumine");
     assert.equal(main.importTemplateEngine.mock.callCount(), 2);

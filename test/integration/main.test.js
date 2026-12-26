@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, mock, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("os");
 const path = require("path");
@@ -59,20 +58,12 @@ describe("Window Title package", () => {
     editor.getBuffer().setPath(filePath);
 
     assert.equal(document.title, `${path.basename(filePath)} — ${path.basename(projectPath)}`);
-    assert.ok(
-      setRepresentedFilename.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [filePath]),
-      ),
-    );
+    globalThis.assertCalledWith(setRepresentedFilename, filePath);
 
     editor.getBuffer().setPath(renamedPath);
 
     assert.equal(document.title, `renamed.js — ${path.basename(projectPath)}`);
-    assert.ok(
-      setRepresentedFilename.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [renamedPath]),
-      ),
-    );
+    globalThis.assertCalledWith(setRepresentedFilename, renamedPath);
 
     lumine.config.set("window-title.template", "Full Path");
     assert.equal(document.title, renamedPath);
@@ -98,11 +89,7 @@ describe("Window Title package", () => {
     lumine.project.setPaths([secondProjectPath, firstProjectPath]);
 
     assert.equal(document.title, `${path.basename(secondProjectPath)} (2)`);
-    assert.ok(
-      setRepresentedFilename.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [secondProjectPath]),
-      ),
-    );
+    globalThis.assertCalledWith(setRepresentedFilename, secondProjectPath);
   });
 
   it("activates and deactivates when the core has no URI-change event", async () => {
@@ -152,9 +139,7 @@ describe("Window Title package", () => {
     emitter.emit("did-change-title");
 
     assert.equal(document.title, "Lumine");
-    assert.ok(
-      setRepresentedFilename.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [""])),
-    );
+    globalThis.assertCalledWith(setRepresentedFilename, "");
   });
 
   it("uses the Lumine fallback for empty and invalid templates", async () => {
@@ -230,11 +215,7 @@ describe("Window Title package", () => {
     resource.emit("uri", { oldURI, newURI: filePath });
     assert.ok(firstDisposed.mock.callCount() > 0);
     assert.equal(document.title, "second.png second-branch");
-    assert.ok(
-      setRepresentedFilename.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [filePath]),
-      ),
-    );
+    globalThis.assertCalledWith(setRepresentedFilename, filePath);
 
     branch = "updated-branch";
     second.emit("status");
