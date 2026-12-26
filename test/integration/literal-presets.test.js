@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -38,19 +40,19 @@ describe("Window Title literal presets", () => {
     const file = path.join(directory, "report  ( ) [ ].txt");
     editor.getBuffer().setPath(file);
     lumine.config.set("window-title.template", "Full Path");
-    expect(main.render()).toBe(file);
-    expect(document.title).toBe(file);
+    assert.equal(main.render(), file);
+    assert.equal(document.title, file);
   });
 
   it("preserves filename punctuation and omits absent project parts without trimming the filename", () => {
     editor.getBuffer().setPath(path.join(directory, "--report [ ].txt"));
     lumine.project.setPaths([]);
     lumine.config.set("window-title.template", "File");
-    expect(main.render()).toBe("--report [ ].txt");
+    assert.equal(main.render(), "--report [ ].txt");
     lumine.config.set("window-title.template", "Project and File");
-    expect(main.render()).toBe("--report [ ].txt");
+    assert.equal(main.render(), "--report [ ].txt");
     lumine.project.setPaths([directory]);
-    expect(main.render()).toBe(`${path.basename(directory)} — --report [ ].txt`);
+    assert.equal(main.render(), `${path.basename(directory)} — --report [ ].txt`);
   });
 
   it("retains empty placeholder and separator cleanup for Custom templates", async () => {
@@ -58,6 +60,6 @@ describe("Window Title literal presets", () => {
     lumine.config.set("window-title.template", "Custom");
     lumine.config.set("window-title.custom", "{{ fileName }} [] () —");
     await main.updateTemplate();
-    expect(main.render()).toBe("report.txt");
+    assert.equal(main.render(), "report.txt");
   });
 });

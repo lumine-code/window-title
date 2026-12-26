@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, mock, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("os");
 const path = require("path");
@@ -7,13 +10,14 @@ describe("Window Title package", () => {
   let setRepresentedFilename;
   let services;
 
-  beforeEach(() => {
+  beforeEach((t) => {
     document.title = "Lumine";
     services = new CompositeDisposable();
-    setRepresentedFilename = spyOn(
+    setRepresentedFilename = t.mock.method(
       lumine.applicationDelegate,
       "setRepresentedFilename",
-    ).and.callFake(() => {});
+      () => {},
+    );
   });
 
   afterEach(() => services.dispose());
@@ -22,10 +26,8 @@ describe("Window Title package", () => {
     const emitter = new Emitter();
     const provider = {
       getCurrentProject: () => ({ title }),
-      onDidChangeCurrentProject: jasmine
-        .createSpy("subscribe")
-        .and.callFake((callback) => emitter.on("change", callback)),
-      ensureIndex: jasmine.createSpy("index").and.resolveTo(),
+      onDidChangeCurrentProject: mock.fn((callback) => emitter.on("change", callback)),
+      ensureIndex: mock.fn(async () => {}),
       change: () => emitter.emit("change"),
     };
     services.add(new Disposable(() => emitter.dispose()));
@@ -56,39 +58,51 @@ describe("Window Title package", () => {
     const editor = await lumine.workspace.open();
     editor.getBuffer().setPath(filePath);
 
-    expect(document.title).toBe(`${path.basename(filePath)} — ${path.basename(projectPath)}`);
-    expect(setRepresentedFilename).toHaveBeenCalledWith(filePath);
+    assert.equal(document.title, `${path.basename(filePath)} — ${path.basename(projectPath)}`);
+    assert.ok(
+      setRepresentedFilename.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [filePath]),
+      ),
+    );
 
     editor.getBuffer().setPath(renamedPath);
 
-    expect(document.title).toBe(`renamed.js — ${path.basename(projectPath)}`);
-    expect(setRepresentedFilename).toHaveBeenCalledWith(renamedPath);
+    assert.equal(document.title, `renamed.js — ${path.basename(projectPath)}`);
+    assert.ok(
+      setRepresentedFilename.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [renamedPath]),
+      ),
+    );
 
     lumine.config.set("window-title.template", "Full Path");
-    expect(document.title).toBe(renamedPath);
+    assert.equal(document.title, renamedPath);
 
     lumine.config.set("window-title.template", "File");
-    expect(document.title).toBe("renamed.js");
+    assert.equal(document.title, "renamed.js");
 
     lumine.config.set("window-title.template", "Project");
-    expect(document.title).toBe(path.basename(projectPath));
+    assert.equal(document.title, path.basename(projectPath));
 
     lumine.config.set("window-title.template", "Project and File");
-    expect(document.title).toBe(`${path.basename(projectPath)} — renamed.js`);
+    assert.equal(document.title, `${path.basename(projectPath)} — renamed.js`);
   });
 
   it("updates when project paths change", async () => {
     const firstProjectPath = os.tmpdir();
-    const secondProjectPath = path.resolve(__dirname, "../../..");
+    const secondProjectPath = path.resolve(__dirname, "../../../..");
     lumine.project.setPaths([firstProjectPath]);
     await activate("{{ projectName }} ({{ projectCount }})");
 
-    expect(document.title).toBe(`${path.basename(firstProjectPath)} (1)`);
+    assert.equal(document.title, `${path.basename(firstProjectPath)} (1)`);
 
     lumine.project.setPaths([secondProjectPath, firstProjectPath]);
 
-    expect(document.title).toBe(`${path.basename(secondProjectPath)} (2)`);
-    expect(setRepresentedFilename).toHaveBeenCalledWith(secondProjectPath);
+    assert.equal(document.title, `${path.basename(secondProjectPath)} (2)`);
+    assert.ok(
+      setRepresentedFilename.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [secondProjectPath]),
+      ),
+    );
   });
 
   it("activates and deactivates when the core has no URI-change event", async () => {
@@ -96,7 +110,7 @@ describe("Window Title package", () => {
     lumine.workspace.onDidChangePaneItemURI = undefined;
     try {
       await activate("{{ appName }}");
-      expect(document.title).toBe("Lumine");
+      assert.equal(document.title, "Lumine");
       await lumine.packages.deactivatePackage("window-title");
     } finally {
       lumine.workspace.onDidChangePaneItemURI = subscribe;
@@ -104,13 +118,13 @@ describe("Window Title package", () => {
   });
 
   it("omits the project-and-file separator when there is no file", async () => {
-    const projectPath = path.resolve(__dirname, "..");
+    const projectPath = path.resolve(__dirname, "../..");
     lumine.project.setPaths([projectPath]);
     lumine.config.set("window-title.template", "Project and File");
 
     await lumine.packages.activatePackage("window-title");
 
-    expect(document.title).toBe(path.basename(projectPath));
+    assert.equal(document.title, path.basename(projectPath));
   });
 
   it("updates for pane items with a title API and removes their listener on deactivation", async () => {
@@ -126,35 +140,37 @@ describe("Window Title package", () => {
     await activate("{{ fileName }}");
     lumine.workspace.getActivePane().activateItem(item);
 
-    expect(document.title).toBe("Titled Item");
+    assert.equal(document.title, "Titled Item");
 
     itemTitle = "Renamed Item";
     emitter.emit("did-change-title");
 
-    expect(document.title).toBe("Renamed Item");
+    assert.equal(document.title, "Renamed Item");
 
     await lumine.packages.deactivatePackage("window-title");
     itemTitle = "Ignored Title";
     emitter.emit("did-change-title");
 
-    expect(document.title).toBe("Lumine");
-    expect(setRepresentedFilename).toHaveBeenCalledWith("");
+    assert.equal(document.title, "Lumine");
+    assert.ok(
+      setRepresentedFilename.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [""])),
+    );
   });
 
   it("uses the Lumine fallback for empty and invalid templates", async () => {
     await activate("");
-    expect(document.title).toBe("Lumine");
+    assert.equal(document.title, "Lumine");
 
     lumine.config.set("window-title.custom", "{% if projectTitle %}");
-    expect(document.title).toBe("Lumine");
+    assert.equal(document.title, "Lumine");
   });
 
-  it("picks up a repository discovered after the active file's title was rendered", async () => {
+  it("picks up a repository discovered after the active file's title was rendered", async (t) => {
     const editor = await lumine.workspace.open(__filename);
     let repository = null;
-    spyOn(lumine.repositories, "getForPath").and.callFake(() => repository);
-    spyOn(lumine.repositories, "resolveForPath").and.callFake(async () => repository);
-    spyOn(lumine.repositories, "retain").and.callFake(() => new Disposable());
+    t.mock.method(lumine.repositories, "getForPath", () => repository);
+    t.mock.method(lumine.repositories, "resolveForPath", async () => repository);
+    t.mock.method(lumine.repositories, "retain", () => new Disposable());
     await activate("{{ fileName }} {{ gitHead }}");
     repository = {
       getShortHead: () => "new-branch",
@@ -163,17 +179,17 @@ describe("Window Title package", () => {
       onDidDestroy: () => new Disposable(),
     };
     lumine.repositories.emitter.emit("did-change", {});
-    expect(document.title).toBe(`${path.basename(editor.getPath())} new-branch`);
+    assert.equal(document.title, `${path.basename(editor.getPath())} new-branch`);
   });
 
-  it("rebinds repository status when the active item changes resource", async () => {
+  it("rebinds repository status when the active item changes resource", async (t) => {
     await activate("{{ fileName }} {{ gitHead }}");
     const first = new Emitter();
     const second = new Emitter();
     const resource = new Emitter();
     let filePath = path.join(os.tmpdir(), "first.png");
     let branch = "first-branch";
-    const firstDisposed = jasmine.createSpy("first repository disposed");
+    const firstDisposed = t.mock.fn();
     const repositories = [
       {
         getShortHead: () => "first-branch",
@@ -190,7 +206,7 @@ describe("Window Title package", () => {
         onDidChangeStatusSnapshot: (callback) => second.on("status", callback),
       },
     ];
-    spyOn(lumine.repositories, "observeForPath").and.callFake((getPath, callback) => {
+    t.mock.method(lumine.repositories, "observeForPath", (getPath, callback) => {
       callback(filePath.endsWith("first.png") ? repositories[0] : repositories[1], {
         path: getPath(),
         ready: true,
@@ -206,74 +222,78 @@ describe("Window Title package", () => {
       onDidChangeURI: (callback) => resource.on("uri", callback),
     };
     await lumine.workspace.open(item, { pending: true });
-    expect(document.title).toBe("first.png first-branch");
+    assert.equal(document.title, "first.png first-branch");
 
     const oldURI = filePath;
     filePath = path.join(os.tmpdir(), "second.png");
     branch = "second-branch";
     resource.emit("uri", { oldURI, newURI: filePath });
-    expect(firstDisposed).toHaveBeenCalled();
-    expect(document.title).toBe("second.png second-branch");
-    expect(setRepresentedFilename).toHaveBeenCalledWith(filePath);
+    assert.ok(firstDisposed.mock.callCount() > 0);
+    assert.equal(document.title, "second.png second-branch");
+    assert.ok(
+      setRepresentedFilename.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [filePath]),
+      ),
+    );
 
     branch = "updated-branch";
     second.emit("status");
-    expect(document.title).toBe("second.png updated-branch");
+    assert.equal(document.title, "second.png updated-branch");
     first.dispose();
     second.dispose();
     resource.dispose();
   });
 
-  it("releases Git status subscriptions when the template stops using the branch", async () => {
+  it("releases Git status subscriptions when the template stops using the branch", async (t) => {
     const observers = [];
-    const observe = spyOn(lumine.repositories, "observeForPath").and.callFake((_path, callback) => {
-      const dispose = jasmine.createSpy("release Git observer");
+    const observe = t.mock.method(lumine.repositories, "observeForPath", (_path, callback) => {
+      const dispose = t.mock.fn();
       observers.push({ callback, dispose });
       return new Disposable(dispose);
     });
     const pack = await activate("{{ appName }}");
-    expect(observe).not.toHaveBeenCalled();
+    assert.equal(observe.mock.callCount(), 0);
     lumine.config.set("window-title.custom", "{{ gitHead }}");
-    expect(observers).toHaveSize(1);
+    assert.equal(observers.length, 1);
     const retired = observers[0];
-    const subscribe = jasmine.createSpy("status subscription").and.returnValue(new Disposable());
+    const subscribe = t.mock.fn(() => new Disposable());
     const repository = { getShortHead: () => "branch", onDidChangeStatusSnapshot: subscribe };
     retired.callback(repository, {});
-    expect(document.title).toBe("branch");
+    assert.equal(document.title, "branch");
     lumine.config.set("window-title.template", "File");
-    expect(retired.dispose).toHaveBeenCalledTimes(1);
+    assert.equal(retired.dispose.mock.callCount(), 1);
     retired.callback(repository, {});
-    expect(subscribe).toHaveBeenCalledTimes(1);
-    expect(pack.mainModule.currentRepository()).toBeNull();
-    expect(document.title).toBe("Lumine");
+    assert.equal(subscribe.mock.callCount(), 1);
+    assert.equal(pack.mainModule.currentRepository(), null);
+    assert.equal(document.title, "Lumine");
   });
 
-  it("cancels unused title requests and never indexes through a private picker method", async () => {
+  it("cancels unused title requests and never indexes through a private picker method", async (t) => {
     const pack = await activate("{{ projectTitle }}");
     const provider = projectProvider("Selected");
-    const getter = spyOn(provider, "getCurrentProject").and.callThrough();
+    const getter = t.mock.method(provider, "getCurrentProject");
     const pending = Promise.withResolvers();
-    provider.ensureIndex.and.returnValue(pending.promise);
+    provider.ensureIndex.mock.mockImplementation(() => pending.promise);
     const edge = publish(provider);
-    const { signal } = provider.ensureIndex.calls.first().args[0];
-    expect(document.title).toBe("Selected");
+    const { signal } = provider.ensureIndex.mock.calls.at(0).arguments[0];
+    assert.equal(document.title, "Selected");
     lumine.config.set("window-title.template", "File");
-    expect(signal.aborted).toBeTrue();
-    getter.calls.reset();
-    const update = spyOn(pack.mainModule, "updateTitle").and.callThrough();
+    assert.equal(signal.aborted, true);
+    getter.mock.resetCalls();
+    const update = t.mock.method(pack.mainModule, "updateTitle");
     provider.change();
-    expect(update).not.toHaveBeenCalled();
-    expect(getter).not.toHaveBeenCalled();
-    const error = spyOn(console, "error");
+    assert.equal(update.mock.callCount(), 0);
+    assert.equal(getter.mock.callCount(), 0);
+    const error = t.mock.method(console, "error", () => {});
     pending.reject(new Error("retired scan"));
     await Promise.resolve();
-    expect(error).not.toHaveBeenCalled();
-    provider.ensureIndex.and.resolveTo();
+    assert.equal(error.mock.callCount(), 0);
+    provider.ensureIndex.mock.mockImplementation(async () => {});
     lumine.config.set("window-title.template", "Project");
-    expect(provider.ensureIndex).toHaveBeenCalledTimes(2);
-    expect(document.title).toBe("Selected");
+    assert.equal(provider.ensureIndex.mock.callCount(), 2);
+    assert.equal(document.title, "Selected");
     edge.dispose();
-    expect(document.title).not.toBe("Selected");
+    assert.notEqual(document.title, "Selected");
   });
 
   it("updates when the current project-list project changes", async () => {
@@ -289,15 +309,15 @@ describe("Window Title package", () => {
     };
     const serviceDisposable = pack.mainModule.consumeProjectList(service);
 
-    expect(document.title).toBe("First Project");
+    assert.equal(document.title, "First Project");
 
     currentProject = { title: "Second Project" };
     didChangeCurrentProject();
 
-    expect(document.title).toBe("Second Project");
+    assert.equal(document.title, "Second Project");
 
     serviceDisposable.dispose();
-    expect(document.title).toBe("Lumine");
+    assert.equal(document.title, "Lumine");
   });
 
   it("renders a named project at startup with the basic project-list service", async () => {
@@ -309,11 +329,10 @@ describe("Window Title package", () => {
 
     await activate("{{ projectTitle }}");
 
-    expect(document.title).toBe("Saved Project");
+    assert.equal(document.title, "Saved Project");
   });
 
   it("loads the saved project name at startup through Project List without opening its picker", async () => {
-    jasmine.useRealClock();
     const configDirectory = lumine.getConfigDirPath();
     const configPath = path.join(configDirectory, "projects.json");
     const previousConfig = fs.existsSync(configPath) ? fs.readFileSync(configPath) : null;
@@ -330,13 +349,13 @@ describe("Window Title package", () => {
 
       const pack = await lumine.packages.activatePackage("project-list");
       const { projectList } = pack.mainModule;
-      expect(projectList.getCurrentProject()).toBeNull();
+      assert.equal(projectList.getCurrentProject(), null);
 
       await lumine.packages.activatePackage("window-title");
-      expect(lumine.config.get("window-title.template")).toBe("Project and File");
+      assert.equal(lumine.config.get("window-title.template"), "Project and File");
       await conditionPromise(() => document.title === title, "the saved project window title");
-      expect(projectList.getCurrentProject()?.title).toBe(title);
-      expect(projectList.windowLists.size).toBe(0);
+      assert.equal(projectList.getCurrentProject()?.title, title);
+      assert.equal(projectList.windowLists.size, 0);
     } finally {
       await lumine.packages.deactivatePackage("window-title");
       await lumine.packages.deactivatePackage("project-list");
@@ -355,12 +374,12 @@ describe("Window Title package", () => {
     const second = projectProvider("Second");
     const older = publish(first);
     publish(second);
-    expect(first.ensureIndex).toHaveBeenCalledTimes(1);
-    expect(second.ensureIndex).toHaveBeenCalledTimes(1);
+    assert.equal(first.ensureIndex.mock.callCount(), 1);
+    assert.equal(second.ensureIndex.mock.callCount(), 1);
     older.dispose();
-    expect(document.title).toBe("Second");
+    assert.equal(document.title, "Second");
     first.change();
-    expect(document.title).toBe("Second");
+    assert.equal(document.title, "Second");
   });
 
   it("falls back to the remaining provider without indexing it twice", async () => {
@@ -369,33 +388,33 @@ describe("Window Title package", () => {
     publish(first);
     const newest = publish(projectProvider("Second"));
     newest.dispose();
-    expect(document.title).toBe("First");
-    expect(first.ensureIndex).toHaveBeenCalledTimes(1);
+    assert.equal(document.title, "First");
+    assert.equal(first.ensureIndex.mock.callCount(), 1);
   });
 
-  it("shares duplicate payload subscriptions until the last edge retires", async () => {
+  it("shares duplicate payload subscriptions until the last edge retires", async (t) => {
     const pack = await activate("{{ projectTitle }}");
     const provider = projectProvider("Shared");
     const first = publish(provider);
     const second = publish(provider);
-    expect(provider.onDidChangeCurrentProject).toHaveBeenCalledTimes(1);
-    expect(provider.ensureIndex).toHaveBeenCalledTimes(1);
-    const [{ signal }] = provider.ensureIndex.calls.mostRecent().args;
+    assert.equal(provider.onDidChangeCurrentProject.mock.callCount(), 1);
+    assert.equal(provider.ensureIndex.mock.callCount(), 1);
+    const [{ signal }] = provider.ensureIndex.mock.calls.at(-1).arguments;
     first.dispose();
-    expect(signal.aborted).toBeFalse();
-    expect(document.title).toBe("Shared");
-    const update = spyOn(pack.mainModule, "updateTitle").and.callThrough();
+    assert.equal(signal.aborted, false);
+    assert.equal(document.title, "Shared");
+    const update = t.mock.method(pack.mainModule, "updateTitle");
     provider.change();
-    expect(update).toHaveBeenCalledTimes(1);
+    assert.equal(update.mock.callCount(), 1);
     second.dispose();
-    expect(signal.aborted).toBeTrue();
-    expect(document.title).toBe("Lumine");
-    update.calls.reset();
+    assert.equal(signal.aborted, true);
+    assert.equal(document.title, "Lumine");
+    update.mock.resetCalls();
     provider.change();
-    expect(update).not.toHaveBeenCalled();
+    assert.equal(update.mock.callCount(), 0);
   });
 
-  it("releases manual edges at deactivation and ignores them in the next activation", async () => {
+  it("releases manual edges at deactivation and ignores them in the next activation", async (t) => {
     let pack = await activate("{{ projectTitle }}");
     const provider = projectProvider("Shared");
     const old = pack.mainModule.consumeProjectList(provider);
@@ -404,45 +423,50 @@ describe("Window Title package", () => {
     pack = await activate("{{ projectTitle }}");
     services.add(pack.mainModule.consumeProjectList(provider));
     old.dispose();
-    expect(document.title).toBe("Shared");
-    const update = spyOn(pack.mainModule, "updateTitle").and.callThrough();
+    assert.equal(document.title, "Shared");
+    const update = t.mock.method(pack.mainModule, "updateTitle");
     provider.change();
-    expect(update).toHaveBeenCalledTimes(1);
+    assert.equal(update.mock.callCount(), 1);
   });
 
-  it("disposes a listener returned after a synchronous deactivation", async () => {
+  it("disposes a listener returned after a synchronous deactivation", async (t) => {
     const pack = await activate("{{ projectTitle }}");
-    const disposed = jasmine.createSpy("disposed");
+    const disposed = t.mock.fn();
     const provider = projectProvider("Retired");
-    provider.onDidChangeCurrentProject.and.callFake(() => {
+    provider.onDidChangeCurrentProject.mock.mockImplementation(() => {
       pack.mainModule.deactivate();
       return new Disposable(disposed);
     });
     services.add(pack.mainModule.consumeProjectList(provider));
-    expect(disposed).toHaveBeenCalledTimes(1);
-    expect(document.title).toBe("Lumine");
+    assert.equal(disposed.mock.callCount(), 1);
+    assert.equal(document.title, "Lumine");
   });
 
   it("restores the live provider when a replacement subscription fails", async () => {
     const pack = await activate("{{ projectTitle }}");
     publish(projectProvider("First"));
     const provider = projectProvider("Broken");
-    provider.onDidChangeCurrentProject.and.throwError("subscription failed");
-    expect(() => pack.mainModule.consumeProjectList(provider)).toThrowError("subscription failed");
-    expect(document.title).toBe("First");
+    provider.onDidChangeCurrentProject.mock.mockImplementation(() => {
+      throw new Error("subscription failed");
+    });
+    assert.throws(
+      () => pack.mainModule.consumeProjectList(provider),
+      (error) => error instanceof Error && error.message === "subscription failed",
+    );
+    assert.equal(document.title, "First");
   });
 
   it("retains the newest provider consumed during another provider's subscription", async () => {
     const pack = await activate("{{ projectTitle }}");
     const older = projectProvider("Older");
     const newer = projectProvider("Newer");
-    older.onDidChangeCurrentProject.and.callFake(() => {
+    older.onDidChangeCurrentProject.mock.mockImplementation(() => {
       services.add(pack.mainModule.consumeProjectList(newer));
       return new Disposable();
     });
     services.add(pack.mainModule.consumeProjectList(older));
-    expect(document.title).toBe("Newer");
-    expect(newer.ensureIndex).toHaveBeenCalledTimes(1);
-    expect(older.ensureIndex).not.toHaveBeenCalled();
+    assert.equal(document.title, "Newer");
+    assert.equal(newer.ensureIndex.mock.callCount(), 1);
+    assert.equal(older.ensureIndex.mock.callCount(), 0);
   });
 });
